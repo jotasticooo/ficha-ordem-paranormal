@@ -119,6 +119,15 @@ export const nuvem = {
     const args = ops.flatMap((o) => [new fb.FieldPath("dados", ...o.caminho), o.apaga ? fb.deleteField() : o.valor]);
     await fb.updateDoc(ref("mesas", c, "fichas", id), ...args);
   },
+  rolagens(c, fn, erro) {
+    return assina(() => fb.onSnapshot(fb.query(col("mesas", c, "rolagens"), fb.orderBy("em", "desc"), fb.limit(30)), (s) =>
+      fn(s.docs.map((d) => { const x = d.data({ serverTimestamps: "estimate" }); return { ...x, id: d.id, em: x.em?.toMillis() || Date.now(), minha: x.uid === eu()?.uid }; })), erro), erro);
+  },
+  async publicaRolagem(c, { id, quem, nome, total, det, critico }) {
+    await liga();
+    const corta = (t, n) => String(t || "").slice(0, n);
+    await fb.setDoc(ref("mesas", c, "rolagens", id), { uid: eu().uid, autor: corta(meuNome(), 120), quem: corta(quem, 120), nome: corta(nome, 160), total, det: corta(det, 400), critico: !!critico, em: fb.serverTimestamp() });
+  },
   async apagaFicha(c, id) { await liga(); await fb.deleteDoc(ref("mesas", c, "fichas", id)); },
 };
 

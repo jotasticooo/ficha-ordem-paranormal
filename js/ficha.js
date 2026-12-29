@@ -33,6 +33,9 @@ export function PaginaFicha({ onde, id, C, rola, avisa }) {
   const r = useMemo(() => s.ficha && calcula(s.ficha, C), [s.ficha, C]);
   useEffect(() => { if (s.ficha) document.title = (s.ficha.nome || "Agente sem nome") + " · Arquivo da Ordem"; return () => { document.title = "Arquivo da Ordem"; }; }, [s.ficha?.nome]);
 
+  // As rolagens feitas nesta ficha saem com o nome do personagem.
+  useEffect(() => { rola.quem.current = s.podeEditar ? s.ficha?.nome || "" : ""; return () => { rola.quem.current = ""; }; }, [s.ficha?.nome, s.podeEditar]);
+
   if (s.estado === "carregando") return html`<p class="carregando">Abrindo a ficha…</p>`;
   if (!r) return html`<div class="aviso-pagina"><h1>Ficha não encontrada</h1><p>${s.falha ? "Você não tem acesso a esta ficha. Entre na mesa com o código que o mestre passou." : "Ela foi apagada, ou foi criada em outro navegador."}</p><a class="botao" href="#/">Voltar às fichas</a></div>`;
 

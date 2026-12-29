@@ -5,6 +5,7 @@ Fichas de personagem para Ordem Paranormal RPG (livro básico e Sobrevivendo ao 
 - **Calcula sozinho:** PV, PE, Sanidade, Defesa, perícias, DT, carga e patente mudam junto com NEX, classe, origem, trilha e equipamento.
 - **Salva sozinho** a cada mudança.
 - **Mesa ao vivo:** mestre e jogadores veem as fichas mudando na hora (precisa do Firebase, abaixo).
+- **Dados:** clique em perícia, atributo ou arma, ou use o botão "Dados". Dentro da mesa, todos veem a rolagem na hora; "Rolar escondido" mostra só para quem rolou.
 - **Conteúdo atualizável:** as fichas abertas recebem o que você publicar em `dados/conteudo.json`.
 
 ## Colocar no ar (GitHub Pages)

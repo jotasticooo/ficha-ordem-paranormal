@@ -23,6 +23,20 @@ service cloud.firestore {
         allow delete: if (logado() && request.auth.uid == uid) || mestre(c);
       }
 
+      // Rolagens: todos veem, cada um publica em seu nome e ninguém altera depois.
+      match /rolagens/{id} {
+        allow read: if membro(c);
+        allow create: if membro(c) && request.resource.data.uid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['uid', 'autor', 'quem', 'nome', 'total', 'det', 'critico', 'em'])
+          && request.resource.data.em == request.time
+          && request.resource.data.total is number
+          && request.resource.data.critico is bool
+          && request.resource.data.autor is string && request.resource.data.autor.size() <= 120
+          && request.resource.data.quem is string && request.resource.data.quem.size() <= 120
+          && request.resource.data.nome is string && request.resource.data.nome.size() <= 160
+          && request.resource.data.det is string && request.resource.data.det.size() <= 400;
+      }
+
       // Todos da mesa veem as fichas. Só o dono e o mestre editam.
       match /fichas/{id} {
         allow read: if membro(c);

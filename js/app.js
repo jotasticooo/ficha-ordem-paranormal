@@ -1,5 +1,5 @@
 import { html, render, useState, useEffect, useMemo, useRef, Campo, sinal, limita } from "./comum.js";
-import { calcula, novaFicha, normaliza, rolaTeste, rolaDano } from "./regras.js";
+import { calcula, novaFicha, novoId, rolaTeste, rolaDano } from "./regras.js";
 import { local, nuvem, temNuvem, observaConteudo, limpaCodigo } from "./loja.js";
 import { PaginaFicha } from "./ficha.js";
 
@@ -15,8 +15,35 @@ function App() {
   useEffect(() => observaConteudo((c, e) => (e ? setFalhou(true) : (setC(c), setFalhou(false))), () => avisa("Conteúdo novo do RPG disponível nas fichas.")), []);
   useEffect(() => (temNuvem ? nuvem.usuario(setUsuario) : setUsuario(null)), []);
 
-  const poe = (x) => setRolagens((l) => [{ id: Math.random(), ...x }, ...l].slice(0, 12));
+  // Dentro de uma mesa, as rolagens vão para todos (menos as escondidas).
+  const mesa = temNuvem && usuario && r[0] === "mesa" && r[1] ? limpaCodigo(r[1]) : null;
+  const [feed, setFeed] = useState([]), [aberto, setAberto] = useState(false), [entrou, setEntrou] = useState(0), [escondida, setEscondida] = useState(false);
+  const ctx = useRef({}); ctx.current = { mesa, escondida, aberto };
+  useEffect(() => {
+    setFeed([]); setRolagens([]); setEscondida(false);
+    if (!mesa) return;
+    let vistas = null;
+    return nuvem.rolagens(mesa, (l) => {
+      const nova = vistas && l.find((x) => !vistas.has(x.id) && !x.minha);
+      vistas = new Set(l.map((x) => x.id)); setFeed(l);
+      if (nova && !ctx.current.aberto) avisa(`${nova.quem || nova.autor} rolou ${nova.nome}: ${nova.total}`);
+    }, (e) => console.warn("Rolagens da mesa indisponíveis:", e.code || e));
+  }, [mesa, usuario?.uid, entrou]);
+  const quem = useRef("");
+  const poe = (x) => {
+    const { mesa: m, escondida: esc } = ctx.current, nova = { id: novoId(), em: Date.now(), quem: quem.current, minha: true, escondida: !!m && esc, ...x };
+    setRolagens((l) => [nova, ...l].slice(0, 30)); setAberto(true);
+    if (m && !esc) nuvem.publicaRolagem(m, nova).catch((e) => { console.error(e); avisa("A mesa não recebeu esta rolagem. Só você está vendo."); });
+  };
+  const publicas = new Set(feed.map((x) => x.id)), minhas = new Map(rolagens.map((x) => [x.id, x]));
+  const lista = [...rolagens.filter((x) => !publicas.has(x.id)), ...feed.map((x) => ({ ...x, dano: minhas.get(x.id)?.dano, mult: minhas.get(x.id)?.mult }))].sort((a, b) => b.em - a.em).slice(0, 30);
   const rola = useMemo(() => ({
+    quem,
+    livre(expr) {
+      const e = expr.replace(/\s+/g, "");
+      if (!/^[+-]?(\d*d\d+|\d+)([+-](\d*d\d+|\d+))*$/i.test(e) || !/d/i.test(e)) return avisa("Escreva os dados assim: 2d6+3");
+      const t = rolaDano(e); poe({ nome: e.toLowerCase(), total: t.total, det: t.rolagens.join(", "), critico: false });
+    },
     teste(nome, dados, bonus) { const t = rolaTeste(dados, bonus); poe({ nome, total: t.total, det: `${t.rolagens.join(", ")}${t.pior ? " (fica o pior)" : ""}${bonus ? " " + sinal(bonus) : ""}`, critico: t.natural === 20 }); },
     ataque(nome, dados, bonus, arma) {
       const t = rolaTeste(dados, bonus), critico = t.natural >= arma.margem;
@@ -34,7 +61,7 @@ function App() {
     else if (usuario === undefined) pagina = html`<p class="carregando">Entrando…</p>`;
     else if (!usuario) pagina = html`<div class="aviso-pagina"><h1>Entre para ver a mesa</h1><p>Depois do login você cai direto nela.</p><${Entrar} avisa=${avisa} /></div>`;
     else if (r[2]) pagina = html`<p class="volta"><a href=${"#/mesa/" + r[1]}>Voltar à mesa</a></p><${PaginaFicha} key=${r[2]} onde=${r[1]} id=${r[2]} C=${C} rola=${rola} avisa=${avisa} />`;
-    else pagina = html`<${PaginaMesa} key=${r[1]} codigo=${limpaCodigo(r[1])} C=${C} avisa=${avisa} />`;
+    else pagina = html`<${PaginaMesa} key=${r[1]} codigo=${limpaCodigo(r[1])} C=${C} avisa=${avisa} aoEntrar=${() => setEntrou((n) => n + 1)} />`;
   } else pagina = html`<${Inicio} C=${C} usuario=${usuario} avisa=${avisa} />`;
 
   return html`<header class="topo"><a href="#/" class="marca-site">Arquivo da Ordem</a><div>
@@ -42,7 +69,8 @@ function App() {
       <${Tema} /></div></header>
     <main>${pagina}</main>
     <footer class="rodape">Projeto de fã, sem ligação com a Jambô Editora. Ordem Paranormal RPG pertence aos seus autores. Tenha os livros para consultar os textos completos.</footer>
-    ${rolagens.length > 0 && html`<${Rolagens} lista=${rolagens} limpa=${() => setRolagens([])} />`}
+    ${C && (aberto ? html`<${Rolagens} lista=${lista} rola=${rola} mesa=${mesa} escondida=${escondida} setEscondida=${setEscondida} fecha=${() => setAberto(false)} />`
+      : html`<button type="button" class="forte abre-dados" onClick=${() => setAberto(true)}>Dados</button>`)}
     <div class="avisos" role="status">${aviso && html`<p>${aviso}</p>`}</div>`;
 }
 
@@ -53,12 +81,17 @@ function Tema() {
   return html`<button type="button" class="leve" onClick=${() => { document.documentElement.dataset.tema = outro; try { localStorage.setItem("ordem:tema", outro); } catch {} setT(outro); }}>Tema ${outro}</button>`;
 }
 
-function Rolagens({ lista: [a, ...resto], limpa }) {
-  return html`<aside class="rolagens" aria-label="Rolagens" aria-live="polite">
-    <div class=${"rolagem" + (a.critico ? " critico" : "")} key=${a.id}><div><span>${a.nome}</span><small>${a.det}</small></div><strong>${a.total}</strong></div>
-    ${a.dano && html`<button type="button" class="forte largo" onClick=${a.dano}>${a.mult ? `Acerto crítico: rolar dano x${a.mult}` : "Rolar dano"}</button>`}
-    ${resto.length > 0 && html`<details><summary>Anteriores</summary><ul>${resto.map((x) => html`<li key=${x.id}><span>${x.nome}</span><b>${x.total}</b></li>`)}</ul></details>`}
-    <button type="button" class="leve" onClick=${limpa}>Fechar</button>
+function Rolagens({ lista: [a, ...resto], rola, mesa, escondida, setEscondida, fecha }) {
+  const [expr, setExpr] = useState("");
+  const dono = (x) => (mesa ? (x.minha && !x.quem ? "Você" : x.quem || x.autor) + (x.escondida ? " (só você vê)" : "") : x.quem);
+  return html`<aside class="rolagens" aria-label="Dados">
+    <div class="rolagens-topo"><strong>${mesa ? "Dados da mesa" : "Dados"}</strong><button type="button" class="leve" onClick=${fecha}>Fechar</button></div>
+    <div aria-live="polite">${a ? html`<div class=${"rolagem" + (a.critico ? " critico" : "")} key=${a.id}><div>${dono(a) && html`<small>${dono(a)}</small>`}<span>${a.nome}</span><small>${a.det}</small></div><strong>${a.total}</strong></div>` : html`<p class="nota">Nenhuma rolagem ainda.</p>`}</div>
+    ${a?.dano && html`<button type="button" class="forte largo" onClick=${a.dano}>${a.mult ? `Acerto crítico: rolar dano x${a.mult}` : "Rolar dano"}</button>`}
+    ${resto.length > 0 && html`<ul>${resto.map((x) => html`<li key=${x.id}><span>${dono(x) ? dono(x) + ": " : ""}${x.nome}</span><b class=${x.critico ? "carimbo" : ""}>${x.total}</b></li>`)}</ul>`}
+    <div class="dados-livres">${[4, 6, 8, 10, 12, 20, 100].map((n) => html`<button type="button" onClick=${() => rola.livre("1d" + n)}>d${n}</button>`)}</div>
+    <form onSubmit=${(e) => { e.preventDefault(); rola.livre(expr); }}><input type="text" aria-label="Outros dados" placeholder="Ex.: 2d6+3" value=${expr} onInput=${(e) => setExpr(e.target.value)} /><button>Rolar</button></form>
+    ${mesa && html`<label class="marca"><input type="checkbox" checked=${escondida} onChange=${(e) => setEscondida(e.target.checked)} /> Rolar escondido</label>`}
   </aside>`;
 }
 
@@ -109,11 +142,11 @@ function Mesas({ avisa }) {
     </div>`;
 }
 
-function PaginaMesa({ codigo, C, avisa }) {
+function PaginaMesa({ codigo, C, avisa, aoEntrar }) {
   const [m, setM] = useState(null), [falha, setFalha] = useState(null), [tentou, setTentou] = useState(0);
   useEffect(() => { setFalha(null); return nuvem.mesa(codigo, setM, setFalha); }, [codigo, tentou]);
   const roda = async (fn, msg) => { try { await fn(); } catch (e) { console.error(e); avisa(e.code ? msg : e.message); } };
-  if (falha) return html`<div class="aviso-pagina"><h1>Entrar nesta mesa?</h1><p>Você ainda não participa da mesa ${codigo}.</p><div class="acoes"><button type="button" class="forte" onClick=${() => roda(async () => { await nuvem.entraMesa(codigo); setTentou((n) => n + 1); }, "Não foi possível entrar na mesa.")}>Entrar na mesa</button><a class="botao" href="#/">Voltar</a></div></div>`;
+  if (falha) return html`<div class="aviso-pagina"><h1>Entrar nesta mesa?</h1><p>Você ainda não participa da mesa ${codigo}.</p><div class="acoes"><button type="button" class="forte" onClick=${() => roda(async () => { await nuvem.entraMesa(codigo); setTentou((n) => n + 1); aoEntrar(); }, "Não foi possível entrar na mesa.")}>Entrar na mesa</button><a class="botao" href="#/">Voltar</a></div></div>`;
   if (!m) return html`<p class="carregando">Abrindo a mesa…</p>`;
   const minhas = local.lista();
   const envia = (ficha) => roda(async () => { location.hash = `#/mesa/${codigo}/${await nuvem.enviaFicha(codigo, ficha)}`; }, "Não foi possível levar a ficha para a mesa.");
