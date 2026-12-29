@@ -178,6 +178,17 @@ function pendencias(r, daOrigem) {
   return av;
 }
 
+// --- Combate do mestre ---
+export const ordemCombate = (lista) => Object.entries(lista).map(([uid, x]) => ({ uid, ...x }))
+  .sort((a, b) => num(b.ini) - num(a.ini) || (a.uid < b.uid ? -1 : 1));
+
+export function avancaTurno({ rodada, turno, lista }) {
+  const o = ordemCombate(lista), i = o.findIndex((x) => x.uid === turno);
+  if (!o.length) return { rodada, turno: "" };
+  if (i < 0) return { rodada, turno: o[0].uid };
+  return i === o.length - 1 ? { rodada: rodada + 1, turno: o[0].uid } : { rodada, turno: o[i + 1].uid };
+}
+
 // --- Dados ---
 const d = (faces, rnd) => 1 + Math.floor(rnd() * faces);
 

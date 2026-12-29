@@ -23,6 +23,11 @@ service cloud.firestore {
         allow delete: if (logado() && request.auth.uid == uid) || mestre(c);
       }
 
+      // Combate e anotações secretas: só o mestre lê e escreve.
+      match /mestre/{id} {
+        allow read, write: if mestre(c);
+      }
+
       // Rolagens: todos veem, cada um publica em seu nome e ninguém altera depois.
       match /rolagens/{id} {
         allow read: if membro(c);

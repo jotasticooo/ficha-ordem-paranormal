@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { calcula, novaFicha, normaliza, rolaTeste, rolaDano, leCritico, danoFixo } from "../js/regras.js";
+import { calcula, novaFicha, normaliza, rolaTeste, rolaDano, leCritico, danoFixo, ordemCombate, avancaTurno } from "../js/regras.js";
 import { diferenca, aplica } from "../js/diferenca.js";
 const C = JSON.parse(readFileSync(new URL("../dados/conteudo.json", import.meta.url)));
 const F = (m) => normaliza({ ...novaFicha(), ...m });
@@ -66,6 +66,13 @@ test("poder que treina perícia, ou dá +2 se já treinada", () => {
   assert.deepEqual([calcula(f, C).per.atletismo.grau, calcula(f, C).per.atletismo.bonus], [1, 5]);
   f.pericias.atletismo = { grau: 1 };
   assert.equal(calcula(f, C).per.atletismo.bonus, 7);
+});
+test("ordem de combate e troca de rodada", () => {
+  const c = { rodada: 1, turno: "", lista: { a: { ini: 5 }, b: { ini: 18 }, c: { ini: 5 } } };
+  assert.deepEqual(ordemCombate(c.lista).map((x) => x.uid), ["b", "a", "c"]);
+  const seq = []; for (let i = 0; i < 4; i++) { Object.assign(c, avancaTurno(c)); seq.push(c.rodada + c.turno); }
+  assert.deepEqual(seq, ["1b", "1a", "1c", "2b"]);
+  assert.deepEqual(avancaTurno({ rodada: 3, turno: "z", lista: {} }), { rodada: 3, turno: "" });
 });
 test("dados", () => {
   const seq = (...v) => () => v.shift();

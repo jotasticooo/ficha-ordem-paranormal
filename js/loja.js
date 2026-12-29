@@ -168,6 +168,36 @@ function sessaoNuvem(c, id, aoMudar) {
 
 export const abreFicha = (onde, id, aoMudar) => (onde === "local" ? sessaoLocal(id, aoMudar) : sessaoNuvem(onde, id, aoMudar));
 
+// Combate e anotações do mestre. As regras do Firestore impedem que os jogadores leiam este documento.
+export function abrePainel(c, aoMudar) {
+  let base = null, meu = null, existe = false, relogio = null, enviando = 0, erro = false;
+  const completa = (p) => ({ notas: "", ...p, combate: { rodada: 1, turno: "", lista: {}, ...p?.combate } });
+  const emite = () => aoMudar({ painel: meu, estado: erro ? "erro" : relogio || enviando ? "salvando" : "salvo" });
+  async function envia() {
+    clearTimeout(relogio); relogio = null;
+    const ops = base && meu ? diferenca(base, meu) : [];
+    if (!ops.length) return emite();
+    const alvo = ref("mesas", c, "mestre", "painel"), novo = !existe;
+    enviando++; emite();
+    try {
+      if (novo) await fb.setDoc(alvo, meu);
+      else await fb.updateDoc(alvo, ...ops.flatMap((o) => [new fb.FieldPath(...o.caminho), o.apaga ? fb.deleteField() : o.valor]));
+      erro = false;
+    } catch (e) { console.error(e); erro = true; }
+    enviando--; emite();
+  }
+  const falha = (e) => { console.error(e); erro = true; emite(); };
+  const para = assina(() => fb.onSnapshot(ref("mesas", c, "mestre", "painel"), (s) => {
+    existe = s.exists(); const servidor = completa(s.data());
+    meu = base ? completa(aplica(servidor, diferenca(base, meu))) : servidor; base = servidor; emite();
+  }, falha), falha);
+  addEventListener("pagehide", envia);
+  return {
+    muda(p) { meu = p; clearTimeout(relogio); relogio = setTimeout(envia, 350); emite(); },
+    fecha() { if (relogio) envia(); para(); removeEventListener("pagehide", envia); },
+  };
+}
+
 // ---------- Conteúdo do RPG ----------
 // O site relê dados/conteudo.json de tempos em tempos: publicou no GitHub, as fichas abertas recebem.
 export function observaConteudo(fn, novidade) {

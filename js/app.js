@@ -2,6 +2,7 @@ import { html, render, useState, useEffect, useMemo, useRef, Campo, sinal, limit
 import { calcula, novaFicha, novoId, rolaTeste, rolaDano } from "./regras.js";
 import { local, nuvem, temNuvem, observaConteudo, limpaCodigo } from "./loja.js";
 import { PaginaFicha } from "./ficha.js";
+import { PainelMestre } from "./mestre.js";
 
 const rota = () => location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
 const erroLogin = (e) => (/popup-closed|cancelled/.test(e.code) ? null : /unauthorized-domain/.test(e.code) ? "O endereço deste site não está autorizado no Firebase (veja o README)." : /popup-blocked/.test(e.code) ? "O navegador bloqueou a janela de login. Libere pop-ups e tente de novo." : "Não foi possível entrar. Tente de novo.");
@@ -60,8 +61,8 @@ function App() {
     if (!temNuvem) pagina = html`<div class="aviso-pagina"><h1>Mesa ao vivo desligada</h1><p>Este site ainda não foi conectado ao Firebase.</p><a class="botao" href="#/">Voltar às fichas</a></div>`;
     else if (usuario === undefined) pagina = html`<p class="carregando">Entrando…</p>`;
     else if (!usuario) pagina = html`<div class="aviso-pagina"><h1>Entre para ver a mesa</h1><p>Depois do login você cai direto nela.</p><${Entrar} avisa=${avisa} /></div>`;
-    else if (r[2]) pagina = html`<p class="volta"><a href=${"#/mesa/" + r[1]}>Voltar à mesa</a></p><${PaginaFicha} key=${r[2]} onde=${r[1]} id=${r[2]} C=${C} rola=${rola} avisa=${avisa} />`;
-    else pagina = html`<${PaginaMesa} key=${r[1]} codigo=${limpaCodigo(r[1])} C=${C} avisa=${avisa} aoEntrar=${() => setEntrou((n) => n + 1)} />`;
+    else if (r[2] && r[2] !== "mestre") pagina = html`<p class="volta"><a href=${"#/mesa/" + r[1]}>Voltar à mesa</a></p><${PaginaFicha} key=${r[2]} onde=${r[1]} id=${r[2]} C=${C} rola=${rola} avisa=${avisa} />`;
+    else pagina = html`<${PaginaMesa} key=${r[1]} codigo=${limpaCodigo(r[1])} aba=${r[2]} C=${C} avisa=${avisa} aoEntrar=${() => setEntrou((n) => n + 1)} />`;
   } else pagina = html`<${Inicio} C=${C} usuario=${usuario} avisa=${avisa} />`;
 
   return html`<header class="topo"><a href="#/" class="marca-site">Arquivo da Ordem</a><div>
@@ -142,7 +143,7 @@ function Mesas({ avisa }) {
     </div>`;
 }
 
-function PaginaMesa({ codigo, C, avisa, aoEntrar }) {
+function PaginaMesa({ codigo, aba, C, avisa, aoEntrar }) {
   const [m, setM] = useState(null), [falha, setFalha] = useState(null), [tentou, setTentou] = useState(0);
   useEffect(() => { setFalha(null); return nuvem.mesa(codigo, setM, setFalha); }, [codigo, tentou]);
   const roda = async (fn, msg) => { try { await fn(); } catch (e) { console.error(e); avisa(e.code ? msg : e.message); } };
@@ -150,18 +151,18 @@ function PaginaMesa({ codigo, C, avisa, aoEntrar }) {
   if (!m) return html`<p class="carregando">Abrindo a mesa…</p>`;
   const minhas = local.lista();
   const envia = (ficha) => roda(async () => { location.hash = `#/mesa/${codigo}/${await nuvem.enviaFicha(codigo, ficha)}`; }, "Não foi possível levar a ficha para a mesa.");
-  const altera = (x, r, k, n) => { const v = limita(r.atual[k] + n, 0, r.max[k]); return roda(() => nuvem.mudaFicha(codigo, x.id, [{ caminho: ["atual", k], valor: v === r.max[k] ? null : v }]), "Não foi possível mudar a ficha."); };
   const copia = () => navigator.clipboard.writeText(`${location.origin}${location.pathname}#/mesa/${codigo}`).then(() => avisa("Link da mesa copiado."), () => avisa("Código da mesa: " + codigo));
   return html`<section class="inicio">
     <div class="bloco-topo"><div><h1>${m.mesa.nome}</h1><p class="nota">Código ${codigo} · ${m.membros.map((x) => x.nome + (x.uid === m.mesa.mestre ? " (mestre)" : "")).join(", ")}</p></div>
       <div class="acoes"><button type="button" onClick=${copia}>Copiar convite</button>${!m.souMestre && html`<button type="button" class="leve" onClick=${() => confirm("Sair desta mesa? Suas fichas continuam nela.") && roda(async () => { await nuvem.saiMesa(codigo); location.hash = "#/"; }, "Não foi possível sair.")}>Sair da mesa</button>`}</div></div>
+    ${m.souMestre && html`<nav class="abas" aria-label="Partes da mesa"><a class="botao" href=${"#/mesa/" + codigo} aria-current=${aba ? undefined : "page"}>Mesa</a><a class="botao" href=${`#/mesa/${codigo}/mestre`} aria-current=${aba ? "page" : undefined}>Mestre</a></nav>`}
+    ${m.souMestre && aba === "mestre" ? html`<${PainelMestre} codigo=${codigo} fichas=${m.fichas} C=${C} avisa=${avisa} />` : html`
     ${!m.fichas.length && html`<p class="vazio">Nenhuma ficha na mesa. Crie uma aqui ou traga uma que já existe.</p>`}
-    <ul class="cartoes mesa">${m.fichas.map((x) => { const r = calcula(x.ficha, C), conds = Object.keys(x.ficha.condicoes), k3 = x.ficha.semSanidade ? ["pv", "pd"] : ["pv", "san", "pe"];
-      return html`<li key=${x.id}><a href=${`#/mesa/${codigo}/${x.id}`}><${Resumo} r=${r} /><small>${x.donoNome} · Defesa ${r.defesa} · Percepção ${r.per.percepcao.dados}d20${sinal(r.per.percepcao.bonus)}</small>${conds.length > 0 && html`<em>${conds.join(", ")}</em>`}</a>
-        ${m.souMestre && html`<div class="mestre">${k3.map((k) => html`<span><b>${k.toUpperCase()}</b>${[-5, -1, 1, 5].map((n) => html`<button type="button" aria-label=${`${k.toUpperCase()} de ${x.ficha.nome || "agente"}: ${sinal(n)}`} onClick=${() => altera(x, r, k, n)}>${sinal(n)}</button>`)}</span>`)}</div>`}</li>`; })}</ul>
+    <ul class="cartoes mesa">${m.fichas.map((x) => { const r = calcula(x.ficha, C), conds = Object.keys(x.ficha.condicoes);
+      return html`<li key=${x.id}><a href=${`#/mesa/${codigo}/${x.id}`}><${Resumo} r=${r} /><small>${x.donoNome} · Defesa ${r.defesa} · Percepção ${r.per.percepcao.dados}d20${sinal(r.per.percepcao.bonus)}</small>${conds.length > 0 && html`<em>${conds.join(", ")}</em>`}</a></li>`; })}</ul>
     <h2>Levar ficha para a mesa</h2>
     <div class="acoes"><button type="button" class="forte" onClick=${() => envia(novaFicha())}>Criar ficha nova</button>${minhas.map(({ id, ficha }) => html`<button type="button" key=${id} onClick=${() => envia(ficha)}>Copiar ${ficha.nome || "agente sem nome"}</button>`)}</div>
-    <p class="nota">A cópia vira a ficha da mesa. A original continua no seu navegador, sem acompanhar as mudanças.</p>
+    <p class="nota">A cópia vira a ficha da mesa. A original continua no seu navegador, sem acompanhar as mudanças.</p>`}
   </section>`;
 }
 

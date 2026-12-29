@@ -55,7 +55,17 @@ input[type=checkbox]{width:1.1rem;height:1.1rem;accent-color:var(--carimbo);marg
 .mini-barras>span{position:relative;display:block;border-bottom:3px solid var(--linha);font-variant-numeric:tabular-nums}
 .mini-barras i{position:absolute;left:0;bottom:-3px;height:3px;background:var(--cor);transition:width .25s}.mini-barras b{font-weight:500;font-size:.9rem}
 .r-pv{--cor:var(--pv)}.r-san{--cor:var(--san)}.r-pe{--cor:var(--pe)}.r-pd{--cor:var(--pd)}
-.mestre{display:grid;gap:.35rem;padding:.75rem 1rem;border-top:1px solid var(--linha)}.mestre span{display:grid;grid-template-columns:2.5rem repeat(4,1fr);gap:.25rem;align-items:center}.mestre button{padding:0}
+.mestre-topo{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem 1rem;margin:1rem 0}
+.vistas{display:flex;flex-wrap:wrap;gap:.35rem}.vistas [aria-current]{background:var(--tinta);border-color:var(--tinta);color:var(--papel)}
+.agentes{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,30rem),1fr));gap:1rem}.agentes .bloco{margin:0}
+.agente{display:grid;gap:1rem;align-content:start}.agente .bloco-topo{margin:0}.agente h2{overflow-wrap:anywhere}.agente .fichinhas select{width:auto;min-height:2rem;padding:.1rem .4rem;font-size:.9rem}
+.agente-recursos{display:grid;gap:.9rem}
+.fatos{display:grid;grid-template-columns:repeat(auto-fill,minmax(5.5rem,1fr));gap:.5rem;margin:0}.fatos dt{font-size:.875rem;color:var(--fraca)}.fatos dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.ordem{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}.ordem li{display:grid;grid-template-columns:auto minmax(9rem,1fr) minmax(14rem,20rem) 9.5rem;gap:.75rem 1rem;align-items:center;padding:.7rem;border:1px solid var(--linha);border-radius:4px}.ordem .vez{border:2px solid var(--carimbo)}
+.ordem-nome strong{display:block;overflow-wrap:anywhere}.ordem-botoes{display:flex;gap:.25rem;justify-content:flex-end;grid-column:4}
+.nova-ameaca,.teste-form{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end;margin-top:1rem}.nova-ameaca h3{flex:1 0 100%;margin:.5rem 0 0}.nova-ameaca .campo{flex:0 1 6rem}.nova-ameaca .campo:first-of-type,.teste-form .campo:first-child{flex:1 1 14rem}.teste-form .campo{flex:0 1 6rem}
+.resultados li{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.5rem 0;border-bottom:1px solid var(--linha)}.resultados small{display:block}
+@media(max-width:48rem){.ordem li{grid-template-columns:auto 1fr}.ordem .recurso,.ordem-botoes{grid-column:1/-1}}
 .formularios{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem;margin-top:1rem}
 .formularios form{display:flex;gap:.5rem;align-items:end;flex-wrap:wrap}.formularios .campo{flex:1 1 12rem}
 /* Ficha */
@@ -72,8 +82,8 @@ input[type=checkbox]{width:1.1rem;height:1.1rem;accent-color:var(--carimbo);marg
 .numeros dt{font-size:.875rem;color:var(--fraca)}.numeros dd{margin:0;font-size:1.9rem;font-variant-numeric:tabular-nums}
 .pendencias{border-color:var(--carimbo);padding:.8rem 1.1rem}.pendencias h2{font-size:1.15rem;color:var(--carimbo);margin-bottom:.4rem}.pendencias ul{display:flex;flex-wrap:wrap;gap:.4rem}
 .abas{display:flex;overflow-x:auto;gap:.25rem}
-.abas button{border-radius:6px 6px 0 0;border-bottom:0;background:none;border-color:transparent;white-space:nowrap;min-height:2.75rem;color:var(--fraca)}
-.abas button[aria-current]{background:var(--papel);border-color:var(--linha);color:var(--tinta);font-weight:600}
+.abas a{display:inline-flex;align-items:center}.abas button,.abas a{border-radius:6px 6px 0 0;border-bottom:0;background:none;border-color:transparent;white-space:nowrap;min-height:2.75rem;color:var(--fraca)}
+.abas [aria-current]{background:var(--papel);border-color:var(--linha);color:var(--tinta);font-weight:600}
 .abas b{margin-left:.4rem;padding:0 .4rem;border-radius:9px;background:var(--carimbo);color:var(--no-carimbo);font-size:.8rem}
 .abas+.bloco,.abas+.colunas>:first-child,.abas+.colunas>.coluna>:first-child{border-top-left-radius:0}
 .colunas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,27rem),1fr));gap:1rem;align-items:start}.colunas>.bloco,.coluna .bloco{margin:0;min-width:0}.coluna{display:grid;gap:1rem;min-width:0}
