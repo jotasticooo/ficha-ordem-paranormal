@@ -1,0 +1,1 @@
+{"name":"ficha-ordem-paranormal","private":true,"type":"module","scripts":{"test":"node --test testes/*.test.js","dev":"python3 -m http.server 8080"}}

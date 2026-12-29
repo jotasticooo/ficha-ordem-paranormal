@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function logado() { return request.auth != null; }
+    function mesa(c) { return /databases/$(db)/documents/mesas/$(c); }
+    function membro(c) { return logado() && exists(/databases/$(db)/documents/mesas/$(c)/membros/$(request.auth.uid)); }
+    function mestre(c) { return logado() && get(mesa(c)).data.mestre == request.auth.uid; }
+
+    // Lista das mesas de cada pessoa: só ela vê.
+    match /usuarios/{uid} {
+      allow read, write: if logado() && request.auth.uid == uid;
+    }
+
+    // Quem tem o código entra. Ninguém consegue listar as mesas existentes.
+    match /mesas/{c} {
+      allow get: if logado();
+      allow create: if logado() && c.size() >= 8 && request.resource.data.mestre == request.auth.uid;
+      allow update: if mestre(c) && request.resource.data.mestre == resource.data.mestre;
+
+      match /membros/{uid} {
+        allow read: if membro(c);
+        allow create, update: if logado() && request.auth.uid == uid && exists(mesa(c));
+        allow delete: if (logado() && request.auth.uid == uid) || mestre(c);
+      }
+
+      // Todos da mesa veem as fichas. Só o dono e o mestre editam.
+      match /fichas/{id} {
+        allow read: if membro(c);
+        allow create: if membro(c) && request.resource.data.dono == request.auth.uid;
+        allow update: if membro(c) && (resource.data.dono == request.auth.uid || mestre(c))
+          && request.resource.data.dono == resource.data.dono;
+        allow delete: if membro(c) && (resource.data.dono == request.auth.uid || mestre(c));
+      }
+    }
+  }
+}
