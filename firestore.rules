@@ -28,6 +28,14 @@ service cloud.firestore {
         allow read, write: if mestre(c);
       }
 
+      // Fichas de NPC e sessões da campanha: só o mestre lê e escreve.
+      match /npcs/{id} {
+        allow read, write: if mestre(c);
+      }
+      match /sessoes/{id} {
+        allow read, write: if mestre(c);
+      }
+
       // Rolagens: todos veem, cada um publica em seu nome e ninguém altera depois.
       match /rolagens/{id} {
         allow read: if membro(c);

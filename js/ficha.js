@@ -1,6 +1,6 @@
 import { html, useState, useEffect, useMemo, useRef, Campo, Texto, Numero, Passo, Catalogo, sinal, limita, ROMANO } from "./comum.js";
 import { ATRIBUTOS, GRAUS, NEX, CUSTO_CIRCULO, calcula, novoId, leCritico, danoFixo } from "./regras.js";
-import { abreFicha, local, nuvem } from "./loja.js";
+import { abreFicha, local, nuvem, eNpc } from "./loja.js";
 
 const ABAS = [["principal", "Principal"], ["pericias", "Perícias"], ["habilidades", "Habilidades"], ["rituais", "Rituais"], ["inventario", "Inventário"], ["historia", "História"]];
 const ELEMENTOS = { conhecimento: "Conhecimento", energia: "Energia", morte: "Morte", sangue: "Sangue", medo: "Medo" };
@@ -37,7 +37,7 @@ export function PaginaFicha({ onde, id, C, rola, avisa }) {
   useEffect(() => { rola.quem.current = s.podeEditar ? s.ficha?.nome || "" : ""; return () => { rola.quem.current = ""; }; }, [s.ficha?.nome, s.podeEditar]);
 
   if (s.estado === "carregando") return html`<p class="carregando">Abrindo a ficha…</p>`;
-  if (!r) return html`<div class="aviso-pagina"><h1>Ficha não encontrada</h1><p>${s.falha ? "Você não tem acesso a esta ficha. Entre na mesa com o código que o mestre passou." : "Ela foi apagada, ou foi criada em outro navegador."}</p><a class="botao" href="#/">Voltar às fichas</a></div>`;
+  if (!r) return html`<div class="aviso-pagina"><h1>Ficha não encontrada</h1><p>${s.falha ? "Você não tem acesso a esta ficha. Entre na campanha com o código que o mestre passou." : "Ela foi apagada, ou foi criada em outro navegador."}</p><a class="botao" href="#/">Voltar às fichas</a></div>`;
 
   const f = r.ficha, trava = !s.podeEditar;
   const muda = (fn) => { if (trava) return; const n = structuredClone(ultima.current || f); fn(n); ultima.current = n; sessao.current.muda(n); };
@@ -56,7 +56,7 @@ export function PaginaFicha({ onde, id, C, rola, avisa }) {
     <header class="ficha-topo">
       <div class="ficha-id">
         <input class="nome" aria-label="Nome do personagem" placeholder="Nome do personagem" value=${f.nome} disabled=${trava} onInput=${(e) => muda((x) => { x.nome = e.target.value; })} />
-        <p>${[r.classe?.nome, r.sobrevivente ? "Estágio " + r.nivel : f.nex + "% de NEX", r.origem?.nome || f.origemNome, s.donoNome && "Jogador: " + s.donoNome].filter(Boolean).join(" · ")}</p>
+        <p>${[r.classe?.nome, r.sobrevivente ? "Estágio " + r.nivel : f.nex + "% de NEX", r.origem?.nome || f.origemNome, eNpc(id) ? "NPC, só você vê" : s.donoNome && "Jogador: " + s.donoNome].filter(Boolean).join(" · ")}</p>
       </div>
       <div class="ficha-acoes">
         <span class=${"estado e-" + s.estado} role="status">${trava ? "Só leitura" : onde === "local" && s.estado === "salvo" ? "Salvo neste navegador" : ESTADO[s.estado]}</span>
@@ -89,7 +89,7 @@ function Acoes({ onde, id, f, avisa, trava }) {
   };
   const apagar = async () => {
     if (!confirm(`Apagar a ficha de ${f.nome || "agente sem nome"}? Não dá para desfazer.`)) return;
-    try { if (onde === "local") local.apaga(id); else await nuvem.apagaFicha(onde, id); location.hash = onde === "local" ? "#/" : "#/mesa/" + onde; }
+    try { if (onde === "local") local.apaga(id); else await nuvem.apagaFicha(onde, id); location.hash = onde === "local" ? "#/" : `#/mesa/${onde}${eNpc(id) ? "/mestre" : ""}`; }
     catch { avisa("Não foi possível apagar a ficha. Tente de novo."); }
   };
   return html`<button type="button" onClick=${baixar}>Baixar cópia</button><button type="button" onClick=${() => print()}>Imprimir aba</button>${!trava && html`<button type="button" class="perigo" onClick=${apagar}>Apagar</button>`}`;

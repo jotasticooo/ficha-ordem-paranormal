@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { calcula, novaFicha, normaliza, rolaTeste, rolaDano, leCritico, danoFixo, ordemCombate, avancaTurno } from "../js/regras.js";
+import { calcula, novaFicha, normaliza, rolaTeste, rolaDano, leCritico, danoFixo, ordemCombate, avancaTurno, leTeste, estadoAmeaca, poeEmCena, tiraDeCena, assuntosDaSessao } from "../js/regras.js";
 import { diferenca, aplica } from "../js/diferenca.js";
 const C = JSON.parse(readFileSync(new URL("../dados/conteudo.json", import.meta.url)));
 const F = (m) => normaliza({ ...novaFicha(), ...m });
@@ -101,4 +101,37 @@ test("conteudo.json é coerente", () => {
   }
   for (const o of C.origens) for (const p of o.pericias || []) assert.ok(pids.has(p), o.nome + ": " + p);
   for (const t of C.trilhas) if (t.classe) assert.ok(classes.has(t.classe), t.nome);
+});
+
+test("ameaças em cena", () => {
+  let n = 0; const id = () => "u" + ++n, z = { id: "zumbi", nome: "Zumbi", pv: 45, defesa: 17 };
+  let c = poeEmCena({ rodada: 1, turno: "", lista: {} }, z, 1, id);
+  assert.equal(c.lista.u1.nome, "Zumbi");
+  c = poeEmCena(c, z, 3, id);
+  assert.deepEqual(Object.values(c.lista).map((x) => x.nome), ["Zumbi", "Zumbi 2", "Zumbi 3", "Zumbi 4"]);
+  assert.deepEqual(ordemCombate(c.lista), []);
+  c.lista.u4.pv = 10; c.lista.u2.pv = 0;
+  assert.deepEqual(Object.keys(tiraDeCena(c, "zumbi", 2).lista), ["u1", "u4"]);
+  c.lista.u1.ini = 9; c.lista.u3.ini = 5; c.turno = "u1";
+  assert.equal(tiraDeCena(c, null, 1, "u1").turno, "u3");
+  assert.deepEqual([45, 44, 22, 0].map((pv) => estadoAmeaca(pv, 45).id), ["ilesa", "ferida", "machucada", "derrotada"]);
+});
+test("testes das ameaças", () => {
+  assert.deepEqual(leTeste("3d20+10"), { dados: 3, bonus: 10 });
+  assert.deepEqual(leTeste("0d20-2"), { dados: 0, bonus: -2 });
+  assert.deepEqual(leTeste("O + 5"), { dados: 1, bonus: 5 });
+  assert.equal(leTeste("abc"), null);
+});
+test("assuntos passam de uma sessão para a outra", () => {
+  const a = { x: { texto: "Carta", criado: 1, resolvido: 0 }, y: { texto: "Porão", criado: 1, resolvido: 2 }, z: { texto: "Padre", criado: 3, resolvido: 0 } };
+  const em = (n) => assuntosDaSessao(a, n).map((x) => x.texto);
+  assert.deepEqual([em(1), em(2), em(3)], [["Carta", "Porão"], ["Carta", "Porão"], ["Carta", "Padre"]]);
+});
+test("todas as ameaças do catálogo são válidas", async () => {
+  const { ameacas } = JSON.parse(await (await import("node:fs/promises")).readFile(new URL("../dados/ameacas.json", import.meta.url), "utf8"));
+  assert.equal(new Set(ameacas.map((x) => x.id)).size, ameacas.length);
+  for (const x of ameacas) {
+    assert.ok(x.nome && x.pv > 0 && x.vd > 0 && x.pagina > 0 && Array.isArray(x.elementos), x.nome);
+    for (const t of x.ataques) { assert.ok(leTeste(t.teste), x.nome); assert.match(t.dano, /^\d+d\d+/, x.nome); }
+  }
 });

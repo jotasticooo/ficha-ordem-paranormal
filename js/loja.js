@@ -54,6 +54,9 @@ const ALFABETO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const codigoNovo = () => Array.from(crypto.getRandomValues(new Uint32Array(10)), (n) => ALFABETO[n % ALFABETO.length]).join("");
 export const limpaCodigo = (t) => (String(t).split("/").pop() || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 const eu = () => auth.currentUser;
+// Fichas de NPC ficam numa pasta que só o mestre lê.
+export const eNpc = (id) => String(id).startsWith("npc-");
+const pasta = (id) => (eNpc(id) ? "npcs" : "fichas");
 const meuNome = () => eu().displayName || "Agente";
 
 // Liga um ouvinte que depende do carregamento do Firebase e devolve a função que o encerra.
@@ -86,7 +89,7 @@ export const nuvem = {
     await liga();
     const c = limpaCodigo(texto);
     const m = c && (await fb.getDoc(ref("mesas", c)));
-    if (!m || !m.exists()) throw new Error("Não existe mesa com esse código. Confira com o mestre.");
+    if (!m || !m.exists()) throw new Error("Não existe campanha com esse código. Confira com o mestre.");
     await fb.setDoc(ref("mesas", c, "membros", eu().uid), { nome: meuNome() });
     await fb.setDoc(ref("usuarios", eu().uid), { mesas: { [c]: m.data().nome } }, { merge: true });
     return c;
@@ -100,24 +103,24 @@ export const nuvem = {
     return assina(() => {
       const est = {}, emite = (k) => (v) => { est[k] = v; if (est.mesa && est.membros && est.fichas) fn({ ...est, souMestre: est.mesa.mestre === eu().uid }); };
       const paras = [
-        fb.onSnapshot(ref("mesas", c), (s) => (s.exists() ? emite("mesa")(s.data()) : erro(new Error("Esta mesa não existe."))), erro),
+        fb.onSnapshot(ref("mesas", c), (s) => (s.exists() ? emite("mesa")(s.data()) : erro(new Error("Esta campanha não existe."))), erro),
         fb.onSnapshot(col("mesas", c, "membros"), (s) => emite("membros")(s.docs.map((d) => ({ uid: d.id, ...d.data() }))), erro),
         fb.onSnapshot(col("mesas", c, "fichas"), (s) => emite("fichas")(s.docs.map((d) => ({ id: d.id, dono: d.data().dono, donoNome: d.data().donoNome, ficha: normaliza(d.data().dados) }))), erro),
       ];
       return () => paras.forEach((p) => p());
     }, erro);
   },
-  async enviaFicha(c, ficha) {
+  async enviaFicha(c, ficha, npc = false) {
     await liga();
-    const id = novoId();
-    await fb.setDoc(ref("mesas", c, "fichas", id), { dono: eu().uid, donoNome: meuNome(), dados: normaliza(ficha) });
+    const id = (npc ? "npc-" : "") + novoId();
+    await fb.setDoc(ref("mesas", c, pasta(id), id), { dono: eu().uid, donoNome: meuNome(), dados: normaliza(ficha) });
     return id;
   },
   async mudaFicha(c, id, ops) {
     if (!ops.length) return;
     await liga();
     const args = ops.flatMap((o) => [new fb.FieldPath("dados", ...o.caminho), o.apaga ? fb.deleteField() : o.valor]);
-    await fb.updateDoc(ref("mesas", c, "fichas", id), ...args);
+    await fb.updateDoc(ref("mesas", c, pasta(id), id), ...args);
   },
   rolagens(c, fn, erro) {
     return assina(() => fb.onSnapshot(fb.query(col("mesas", c, "rolagens"), fb.orderBy("em", "desc"), fb.limit(30)), (s) =>
@@ -128,7 +131,18 @@ export const nuvem = {
     const corta = (t, n) => String(t || "").slice(0, n);
     await fb.setDoc(ref("mesas", c, "rolagens", id), { uid: eu().uid, autor: corta(meuNome(), 120), quem: corta(quem, 120), nome: corta(nome, 160), total, det: corta(det, 400), critico: !!critico, em: fb.serverTimestamp() });
   },
-  async apagaFicha(c, id) { await liga(); await fb.deleteDoc(ref("mesas", c, "fichas", id)); },
+  async apagaFicha(c, id) { await liga(); await fb.deleteDoc(ref("mesas", c, pasta(id), id)); },
+  npcs(c, fn, erro) { return assina(() => fb.onSnapshot(col("mesas", c, "npcs"), (s) => fn(s.docs.map((d) => ({ id: d.id, npc: true, ficha: normaliza(d.data().dados) }))), erro), erro); },
+  sessoes(c, fn, erro) { return assina(() => fb.onSnapshot(col("mesas", c, "sessoes"), (s) => fn(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.numero - b.numero)), erro), erro); },
+  // Começar uma sessão também guarda, na anterior, como os agentes terminaram.
+  async criaSessao(c, dados, anterior) {
+    await liga();
+    const id = novoId();
+    if (anterior) await fb.updateDoc(ref("mesas", c, "sessoes", anterior.id), { agentes: anterior.agentes });
+    await fb.setDoc(ref("mesas", c, "sessoes", id), dados);
+    return id;
+  },
+  async apagaSessao(c, id) { await liga(); await fb.deleteDoc(ref("mesas", c, "sessoes", id)); },
 };
 
 function sessaoNuvem(c, id, aoMudar) {
@@ -147,7 +161,7 @@ function sessaoNuvem(c, id, aoMudar) {
   }
   const paras = [
     assina(() => fb.onSnapshot(ref("mesas", c), (s) => { meta.mestre = s.data()?.mestre; meta.podeEditar = eu()?.uid === meta.mestre || eu()?.uid === meta.dono; if (minha) emite(); }, falha), falha),
-    assina(() => fb.onSnapshot(ref("mesas", c, "fichas", id), (s) => {
+    assina(() => fb.onSnapshot(ref("mesas", c, pasta(id), id), (s) => {
       if (!s.exists()) { base = minha = null; return aoMudar({ ficha: null, estado: "salvo" }); }
       const servidor = s.data().dados;
       // Mantém por cima o que eu digitei e ainda não foi enviado.
@@ -168,16 +182,15 @@ function sessaoNuvem(c, id, aoMudar) {
 
 export const abreFicha = (onde, id, aoMudar) => (onde === "local" ? sessaoLocal(id, aoMudar) : sessaoNuvem(onde, id, aoMudar));
 
-// Combate e anotações do mestre. As regras do Firestore impedem que os jogadores leiam este documento.
-export function abrePainel(c, aoMudar) {
-  let base = null, meu = null, existe = false, relogio = null, enviando = 0, erro = false;
-  const completa = (p) => ({ notas: "", ...p, combate: { rodada: 1, turno: "", lista: {}, ...p?.combate } });
-  const emite = () => aoMudar({ painel: meu, estado: erro ? "erro" : relogio || enviando ? "salvando" : "salvo" });
+// Documentos que as regras do Firestore só deixam o mestre ler: painel da campanha e sessões.
+function abreSecreto(caminho, completa, podeCriar, aoMudar) {
+  let base = null, meu = null, existe = false, relogio = null, enviando = 0, erro = false, sumiu = false;
+  const emite = () => aoMudar({ dados: meu, sumiu, estado: erro ? "erro" : relogio || enviando ? "salvando" : "salvo" });
   async function envia() {
     clearTimeout(relogio); relogio = null;
     const ops = base && meu ? diferenca(base, meu) : [];
     if (!ops.length) return emite();
-    const alvo = ref("mesas", c, "mestre", "painel"), novo = !existe;
+    const alvo = ref(...caminho), novo = !existe;
     enviando++; emite();
     try {
       if (novo) await fb.setDoc(alvo, meu);
@@ -187,15 +200,27 @@ export function abrePainel(c, aoMudar) {
     enviando--; emite();
   }
   const falha = (e) => { console.error(e); erro = true; emite(); };
-  const para = assina(() => fb.onSnapshot(ref("mesas", c, "mestre", "painel"), (s) => {
-    existe = s.exists(); const servidor = completa(s.data());
+  const para = assina(() => fb.onSnapshot(ref(...caminho), (s) => {
+    existe = s.exists(); sumiu = !existe && !podeCriar;
+    if (sumiu) { base = meu = null; return emite(); }
+    const servidor = completa(s.data());
     meu = base ? completa(aplica(servidor, diferenca(base, meu))) : servidor; base = servidor; emite();
   }, falha), falha);
   addEventListener("pagehide", envia);
   return {
-    muda(p) { meu = p; clearTimeout(relogio); relogio = setTimeout(envia, 350); emite(); },
+    muda(p) { if (sumiu) return; meu = p; clearTimeout(relogio); relogio = setTimeout(envia, 350); emite(); },
     fecha() { if (relogio) envia(); para(); removeEventListener("pagehide", envia); },
   };
+}
+const completaPainel = (p) => ({ notas: "", ameacas: {}, assuntos: {}, ...p, combate: { rodada: 1, turno: "", lista: {}, ...p?.combate } });
+export const abrePainel = (c, fn) => abreSecreto(["mesas", c, "mestre", "painel"], completaPainel, true, fn);
+export const abreSessao = (c, id, fn) => abreSecreto(["mesas", c, "sessoes", id], (p) => p, false, fn);
+
+let ameacas = null;
+export async function carregaAmeacas() {
+  const r = await fetch("dados/ameacas.json", { cache: "no-cache" }).catch((e) => { if (!ameacas) throw e; });
+  if (r?.ok) ameacas = (await r.json()).ameacas; else if (!ameacas) throw new Error("ameacas.json indisponível");
+  return ameacas;
 }
 
 // ---------- Conteúdo do RPG ----------

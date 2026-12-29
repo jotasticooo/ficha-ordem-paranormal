@@ -1,6 +1,6 @@
 import { html, render, useState, useEffect, useMemo, useRef, Campo, sinal, limita } from "./comum.js";
 import { calcula, novaFicha, novoId, rolaTeste, rolaDano } from "./regras.js";
-import { local, nuvem, temNuvem, observaConteudo, limpaCodigo } from "./loja.js";
+import { local, nuvem, temNuvem, observaConteudo, limpaCodigo, eNpc } from "./loja.js";
 import { PaginaFicha } from "./ficha.js";
 import { PainelMestre } from "./mestre.js";
 
@@ -18,17 +18,19 @@ function App() {
 
   // Dentro de uma mesa, as rolagens vão para todos (menos as escondidas).
   const mesa = temNuvem && usuario && r[0] === "mesa" && r[1] ? limpaCodigo(r[1]) : null;
-  const [feed, setFeed] = useState([]), [aberto, setAberto] = useState(false), [entrou, setEntrou] = useState(0), [escondida, setEscondida] = useState(false);
+  const [feed, setFeed] = useState([]), [aberto, setAberto] = useState(false), [entrou, setEntrou] = useState(0), [ocultas, setOcultas] = useState({ mesa: false, mestre: true });
+  // Na área do mestre as rolagens começam escondidas.
+  const area = r[2] === "mestre" || eNpc(r[2] || "") ? "mestre" : "mesa", escondida = ocultas[area], setEscondida = (v) => setOcultas((o) => ({ ...o, [area]: v }));
   const ctx = useRef({}); ctx.current = { mesa, escondida, aberto };
   useEffect(() => {
-    setFeed([]); setRolagens([]); setEscondida(false);
+    setFeed([]); setRolagens([]); setOcultas({ mesa: false, mestre: true });
     if (!mesa) return;
     let vistas = null;
     return nuvem.rolagens(mesa, (l) => {
       const nova = vistas && l.find((x) => !vistas.has(x.id) && !x.minha);
       vistas = new Set(l.map((x) => x.id)); setFeed(l);
       if (nova && !ctx.current.aberto) avisa(`${nova.quem || nova.autor} rolou ${nova.nome}: ${nova.total}`);
-    }, (e) => console.warn("Rolagens da mesa indisponíveis:", e.code || e));
+    }, (e) => console.warn("Rolagens da campanha indisponíveis:", e.code || e));
   }, [mesa, usuario?.uid, entrou]);
   const quem = useRef("");
   const poe = (x) => {
@@ -60,9 +62,9 @@ function App() {
   else if (r[0] === "mesa" && r[1]) {
     if (!temNuvem) pagina = html`<div class="aviso-pagina"><h1>Mesa ao vivo desligada</h1><p>Este site ainda não foi conectado ao Firebase.</p><a class="botao" href="#/">Voltar às fichas</a></div>`;
     else if (usuario === undefined) pagina = html`<p class="carregando">Entrando…</p>`;
-    else if (!usuario) pagina = html`<div class="aviso-pagina"><h1>Entre para ver a mesa</h1><p>Depois do login você cai direto nela.</p><${Entrar} avisa=${avisa} /></div>`;
-    else if (r[2] && r[2] !== "mestre") pagina = html`<p class="volta"><a href=${"#/mesa/" + r[1]}>Voltar à mesa</a></p><${PaginaFicha} key=${r[2]} onde=${r[1]} id=${r[2]} C=${C} rola=${rola} avisa=${avisa} />`;
-    else pagina = html`<${PaginaMesa} key=${r[1]} codigo=${limpaCodigo(r[1])} aba=${r[2]} C=${C} avisa=${avisa} aoEntrar=${() => setEntrou((n) => n + 1)} />`;
+    else if (!usuario) pagina = html`<div class="aviso-pagina"><h1>Entre para ver a campanha</h1><p>Depois do login você cai direto nela.</p><${Entrar} avisa=${avisa} /></div>`;
+    else if (r[2] && r[2] !== "mestre") pagina = html`<p class="volta"><a href=${`#/mesa/${r[1]}${eNpc(r[2]) ? "/mestre" : ""}`}>Voltar à campanha</a></p><${PaginaFicha} key=${r[2]} onde=${r[1]} id=${r[2]} C=${C} rola=${rola} avisa=${avisa} />`;
+    else pagina = html`<${PaginaMesa} key=${r[1]} codigo=${limpaCodigo(r[1])} aba=${r[2]} vista=${r[3]} sub=${r[4]} rola=${rola} C=${C} avisa=${avisa} aoEntrar=${() => setEntrou((n) => n + 1)} />`;
   } else pagina = html`<${Inicio} C=${C} usuario=${usuario} avisa=${avisa} />`;
 
   return html`<header class="topo"><a href="#/" class="marca-site">Arquivo da Ordem</a><div>
@@ -114,8 +116,8 @@ function Inicio({ C, usuario, avisa }) {
     <input ref=${arq} type="file" accept=".json,application/json" hidden onChange=${importa} />
     ${!fichas.length && html`<p class="vazio">Nenhuma ficha neste navegador. Crie a primeira: escolha classe, origem e atributos, e o site calcula o resto.</p>`}
     <ul class="cartoes">${fichas.map(({ id, ficha }) => html`<li key=${id}><a href=${"#/ficha/" + id}><${Resumo} r=${calcula(ficha, C)} /></a></li>`)}</ul>
-    <h2>Mesas</h2>
-    ${!temNuvem ? html`<p class="vazio">A mesa ao vivo ainda não foi ligada neste site. O dono do site encontra o passo a passo no README.</p>`
+    <h2>Campanhas</h2>
+    ${!temNuvem ? html`<p class="vazio">A campanha ao vivo ainda não foi ligada neste site. O dono do site encontra o passo a passo no README.</p>`
       : usuario === undefined ? html`<p class="vazio">Verificando login…</p>`
       : !usuario ? html`<div class="vazio"><p>Entre para o mestre e os jogadores verem as fichas mudando ao mesmo tempo.</p><${Entrar} avisa=${avisa} /></div>`
       : html`<${Mesas} key=${usuario.uid} avisa=${avisa} />`}
@@ -130,7 +132,7 @@ function Resumo({ r }) {
 
 function Mesas({ avisa }) {
   const [mesas, setMesas] = useState(null), [nome, setNome] = useState(""), [cod, setCod] = useState(""), [ocupado, setOcupado] = useState(false);
-  useEffect(() => nuvem.mesas(setMesas, (e) => { console.error(e); avisa("Não foi possível carregar suas mesas."); }), []);
+  useEffect(() => nuvem.mesas(setMesas, (e) => { console.error(e); avisa("Não foi possível carregar suas campanhas."); }), []);
   const faz = (fn) => async (e) => {
     e.preventDefault(); setOcupado(true);
     try { location.hash = "#/mesa/" + (await fn()); } catch (x) { console.error(x); avisa(x.code ? "Não deu certo. Confira a internet e tente de novo." : x.message); }
@@ -138,31 +140,31 @@ function Mesas({ avisa }) {
   };
   return html`<ul class="cartoes">${(mesas || []).map((m) => html`<li key=${m.codigo}><a href=${"#/mesa/" + m.codigo}><strong>${m.nome}</strong><small>Código ${m.codigo}</small></a></li>`)}</ul>
     <div class="formularios">
-      <form onSubmit=${faz(() => nuvem.entraMesa(cod))}><${Campo} rotulo="Código ou link da mesa"><input type="text" required value=${cod} onInput=${(e) => setCod(e.target.value)} /></${Campo}><button disabled=${ocupado}>Entrar na mesa</button></form>
-      <form onSubmit=${faz(() => nuvem.criaMesa(nome.trim() || "Mesa sem nome"))}><${Campo} rotulo="Nome da nova mesa"><input type="text" required maxlength="80" value=${nome} onInput=${(e) => setNome(e.target.value)} /></${Campo}><button disabled=${ocupado}>Criar mesa como mestre</button></form>
+      <form onSubmit=${faz(() => nuvem.entraMesa(cod))}><${Campo} rotulo="Código ou link da campanha"><input type="text" required value=${cod} onInput=${(e) => setCod(e.target.value)} /></${Campo}><button disabled=${ocupado}>Entrar na campanha</button></form>
+      <form onSubmit=${faz(() => nuvem.criaMesa(nome.trim() || "Campanha sem nome"))}><${Campo} rotulo="Nome da nova campanha"><input type="text" required maxlength="80" value=${nome} onInput=${(e) => setNome(e.target.value)} /></${Campo}><button disabled=${ocupado}>Criar campanha como mestre</button></form>
     </div>`;
 }
 
-function PaginaMesa({ codigo, aba, C, avisa, aoEntrar }) {
+function PaginaMesa({ codigo, aba, vista, sub, rola, C, avisa, aoEntrar }) {
   const [m, setM] = useState(null), [falha, setFalha] = useState(null), [tentou, setTentou] = useState(0);
   useEffect(() => { setFalha(null); return nuvem.mesa(codigo, setM, setFalha); }, [codigo, tentou]);
   const roda = async (fn, msg) => { try { await fn(); } catch (e) { console.error(e); avisa(e.code ? msg : e.message); } };
-  if (falha) return html`<div class="aviso-pagina"><h1>Entrar nesta mesa?</h1><p>Você ainda não participa da mesa ${codigo}.</p><div class="acoes"><button type="button" class="forte" onClick=${() => roda(async () => { await nuvem.entraMesa(codigo); setTentou((n) => n + 1); aoEntrar(); }, "Não foi possível entrar na mesa.")}>Entrar na mesa</button><a class="botao" href="#/">Voltar</a></div></div>`;
-  if (!m) return html`<p class="carregando">Abrindo a mesa…</p>`;
+  if (falha) return html`<div class="aviso-pagina"><h1>Entrar nesta campanha?</h1><p>Você ainda não participa da campanha ${codigo}.</p><div class="acoes"><button type="button" class="forte" onClick=${() => roda(async () => { await nuvem.entraMesa(codigo); setTentou((n) => n + 1); aoEntrar(); }, "Não foi possível entrar na campanha.")}>Entrar na campanha</button><a class="botao" href="#/">Voltar</a></div></div>`;
+  if (!m) return html`<p class="carregando">Abrindo a campanha…</p>`;
   const minhas = local.lista();
-  const envia = (ficha) => roda(async () => { location.hash = `#/mesa/${codigo}/${await nuvem.enviaFicha(codigo, ficha)}`; }, "Não foi possível levar a ficha para a mesa.");
-  const copia = () => navigator.clipboard.writeText(`${location.origin}${location.pathname}#/mesa/${codigo}`).then(() => avisa("Link da mesa copiado."), () => avisa("Código da mesa: " + codigo));
+  const envia = (ficha) => roda(async () => { location.hash = `#/mesa/${codigo}/${await nuvem.enviaFicha(codigo, ficha)}`; }, "Não foi possível levar a ficha para a campanha.");
+  const copia = () => navigator.clipboard.writeText(`${location.origin}${location.pathname}#/mesa/${codigo}`).then(() => avisa("Link da campanha copiado."), () => avisa("Código da campanha: " + codigo));
   return html`<section class="inicio">
     <div class="bloco-topo"><div><h1>${m.mesa.nome}</h1><p class="nota">Código ${codigo} · ${m.membros.map((x) => x.nome + (x.uid === m.mesa.mestre ? " (mestre)" : "")).join(", ")}</p></div>
-      <div class="acoes"><button type="button" onClick=${copia}>Copiar convite</button>${!m.souMestre && html`<button type="button" class="leve" onClick=${() => confirm("Sair desta mesa? Suas fichas continuam nela.") && roda(async () => { await nuvem.saiMesa(codigo); location.hash = "#/"; }, "Não foi possível sair.")}>Sair da mesa</button>`}</div></div>
-    ${m.souMestre && html`<nav class="abas" aria-label="Partes da mesa"><a class="botao" href=${"#/mesa/" + codigo} aria-current=${aba ? undefined : "page"}>Mesa</a><a class="botao" href=${`#/mesa/${codigo}/mestre`} aria-current=${aba ? "page" : undefined}>Mestre</a></nav>`}
-    ${m.souMestre && aba === "mestre" ? html`<${PainelMestre} codigo=${codigo} fichas=${m.fichas} C=${C} avisa=${avisa} />` : html`
-    ${!m.fichas.length && html`<p class="vazio">Nenhuma ficha na mesa. Crie uma aqui ou traga uma que já existe.</p>`}
+      <div class="acoes"><button type="button" onClick=${copia}>Copiar convite</button>${!m.souMestre && html`<button type="button" class="leve" onClick=${() => confirm("Sair desta campanha? Suas fichas continuam nela.") && roda(async () => { await nuvem.saiMesa(codigo); location.hash = "#/"; }, "Não foi possível sair.")}>Sair da campanha</button>`}</div></div>
+    ${m.souMestre && html`<nav class="abas" aria-label="Partes da campanha"><a class="botao" href=${"#/mesa/" + codigo} aria-current=${aba ? undefined : "page"}>Mesa</a><a class="botao" href=${`#/mesa/${codigo}/mestre`} aria-current=${aba ? "page" : undefined}>Mestre</a></nav>`}
+    ${m.souMestre && aba === "mestre" ? html`<${PainelMestre} codigo=${codigo} vista=${vista} sub=${sub} rola=${rola} fichas=${m.fichas} C=${C} avisa=${avisa} />` : html`
+    ${!m.fichas.length && html`<p class="vazio">Nenhuma ficha na campanha. Crie uma aqui ou traga uma que já existe.</p>`}
     <ul class="cartoes mesa">${m.fichas.map((x) => { const r = calcula(x.ficha, C), conds = Object.keys(x.ficha.condicoes);
       return html`<li key=${x.id}><a href=${`#/mesa/${codigo}/${x.id}`}><${Resumo} r=${r} /><small>${x.donoNome} · Defesa ${r.defesa} · Percepção ${r.per.percepcao.dados}d20${sinal(r.per.percepcao.bonus)}</small>${conds.length > 0 && html`<em>${conds.join(", ")}</em>`}</a></li>`; })}</ul>
-    <h2>Levar ficha para a mesa</h2>
+    <h2>Levar ficha para a campanha</h2>
     <div class="acoes"><button type="button" class="forte" onClick=${() => envia(novaFicha())}>Criar ficha nova</button>${minhas.map(({ id, ficha }) => html`<button type="button" key=${id} onClick=${() => envia(ficha)}>Copiar ${ficha.nome || "agente sem nome"}</button>`)}</div>
-    <p class="nota">A cópia vira a ficha da mesa. A original continua no seu navegador, sem acompanhar as mudanças.</p>`}
+    <p class="nota">A cópia vira a ficha da campanha. A original continua no seu navegador, sem acompanhar as mudanças.</p>`}
   </section>`;
 }
 

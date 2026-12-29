@@ -179,7 +179,8 @@ function pendencias(r, daOrigem) {
 }
 
 // --- Combate do mestre ---
-export const ordemCombate = (lista) => Object.entries(lista).map(([uid, x]) => ({ uid, ...x }))
+// Quem ainda não tem iniciativa está em cena, mas fora da ordem.
+export const ordemCombate = (lista) => Object.entries(lista).map(([uid, x]) => ({ uid, ...x })).filter((x) => x.ini != null)
   .sort((a, b) => num(b.ini) - num(a.ini) || (a.uid < b.uid ? -1 : 1));
 
 export function avancaTurno({ rodada, turno, lista }) {
@@ -188,6 +189,50 @@ export function avancaTurno({ rodada, turno, lista }) {
   if (i < 0) return { rodada, turno: o[0].uid };
   return i === o.length - 1 ? { rodada: rodada + 1, turno: o[0].uid } : { rodada, turno: o[i + 1].uid };
 }
+
+// Testes das ameaças são escritos como "3d20+10". Zero dados significa rolar 2 e ficar com o pior.
+export function leTeste(t) {
+  const m = String(t || "").replace(/\s+/g, "").match(/^(\d*)(?:d20|O)([+-]\d+)?$/i);
+  return m && { dados: m[1] === "" ? 1 : Math.min(30, Number(m[1])), bonus: Number(m[2]) || 0 };
+}
+
+export function estadoAmeaca(pv, max) {
+  if (num(pv) <= 0) return { id: "derrotada", nome: "Derrotada" };
+  if (pv >= max) return { id: "ilesa", nome: "Ilesa" };
+  return pv <= Math.floor(max / 2) ? { id: "machucada", nome: "Machucada" } : { id: "ferida", nome: "Ferida" };
+}
+
+export function poeEmCena(combate, a, qtd, id = novoId) {
+  const lista = { ...combate.lista }, iguais = Object.values(lista).filter((x) => x.base === a.id);
+  let n = Math.max(iguais.length, ...iguais.map((x) => Number(x.nome.match(/ (\d+)$/)?.[1]) || 0));
+  for (let i = 0; i < qtd; i++) { n++; lista[id()] = { base: a.id, nome: n === 1 && qtd === 1 ? a.nome : `${a.nome} ${n}`, ini: null, pv: a.pv, pvMax: a.pv, defesa: a.defesa ?? 0, condicoes: {}, nota: "", ordem: n }; }
+  return { ...combate, lista };
+}
+
+// Ao diminuir a quantidade, saem primeiro as derrotadas e depois as ilesas mais novas.
+export function tiraDeCena(combate, base, qtd, uid) {
+  const peso = (x) => (x.pv <= 0 ? 0 : x.pv >= x.pvMax ? 1 : 2);
+  const saem = uid ? [uid] : Object.entries(combate.lista).filter(([, x]) => x.base === base).sort(([, a], [, b]) => peso(a) - peso(b) || num(b.ordem) - num(a.ordem)).slice(0, qtd).map(([k]) => k);
+  let c = { ...combate, lista: { ...combate.lista } };
+  for (const k of saem) {
+    if (c.turno === k) c = { ...c, ...avancaTurno(c) };
+    delete c.lista[k];
+    if (c.turno === k) c.turno = "";
+  }
+  return c;
+}
+
+// --- Sessões ---
+// Um assunto aparece da sessão em que surgiu até a sessão em que foi resolvido.
+export const assuntosDaSessao = (assuntos, n) => Object.entries(assuntos).map(([id, x]) => ({ id, ...x }))
+  .filter((x) => x.criado <= n && (!x.resolvido || x.resolvido >= n))
+  .sort((a, b) => (a.resolvido > 0) - (b.resolvido > 0) || a.criado - b.criado || a.texto.localeCompare(b.texto, "pt-BR"));
+
+export const retratoAgentes = (agentes) => agentes.map(({ r }) => ({
+  nome: r.ficha.nome || "Agente sem nome",
+  recursos: (r.ficha.semSanidade ? ["pv", "pd"] : ["pv", "san", "pe"]).map((k) => `${k.toUpperCase()} ${r.atual[k]}/${r.max[k]}`).join(" · "),
+  condicoes: Object.keys(r.ficha.condicoes).join(", "),
+}));
 
 // --- Dados ---
 const d = (faces, rnd) => 1 + Math.floor(rnd() * faces);
